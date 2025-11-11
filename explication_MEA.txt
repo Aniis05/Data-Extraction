@@ -1,0 +1,12 @@
+Évolutions du modèle :
+Dans la version initiale, le schéma ne comportait que les entités Region, Departement et Commune,EvolutionPopulation.
+
+J’ai fait les évolutions suivantes :
+Remplacement  des codes INSEE par des clés SERIAL (id_commune) pour alléger les jointures et permettre l’extension future sans toucher aux fichiers sources.
+Modélisation des chefs-lieux : création d’une table Chef_lieu dédiée, avec ses propres clés étrangères vers Commune, Departement et Region, pour expliciter le statut de chef-lieu.
+Historisation des statistiques : introduction de :
+Libelle_stat_pop pour lister les types de statistiques,
+Stat_pop pour définir chaque série (code + année/durée),
+Donnee_pop pour stocker les valeurs (id_commune, id_stat_pop, valeur).
+Attributs « population » : ajout de colonnes population sur Commune, Departement et Region.
+

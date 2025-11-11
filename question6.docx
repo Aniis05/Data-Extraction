@@ -1,0 +1,58 @@
+L'objectif est d'étudier le coût d'exécution de requêtes SQL complexes, en particulier celles avec jointures, filtres, et ordres de tri, à travers différents scénarios. On utilise EXPLAIN ANALYZE pour observer :
+•	Les algorithmes de jointure utilisés (Hash Join, Nested Loop…)
+•	L'impact de la cardinalité des tables
+•	L'effet des index sur les performances
+•	L'ordre dans lequel PostgreSQL applique les filtres et jointures
+
+
+1)	Requête simple sans index – communes avec moins de 5000 habitants
+Résultats observés :
+Algorithme de jointure : Hash Join
+PostgreSQL utilise un Parallel Seq Scan sur donnee_pop, malgré le filtre sur valeur
+Aucun index utilisé
+Temps d’exécution : ~229 ms
+Nombre de lignes retournées : ~32 710
+Analyse : PostgreSQL choisit ici une stratégie adaptée à des volumes importants, en répartissant la charge entre 3 workers.
+Mais l’absence d’index rend le filtrage coûteux, car chaque ligne est lue séquentiellement.
+
+
+2)	Création d’un index sur valeur et relance de la même requête
+Résultat après l’index :
+Résultats :
+PostgreSQL n’utilise toujours pas l’index
+Stratégie toujours en Parallel Seq Scan
+Temps d’exécution similaire (~230–300 ms)
+Analyse : L’optimiseur de requêtes juge que l’index n’est pas rentable, probablement car :
+*)La sélectivité du filtre (< 5000) est trop faible (trop de lignes concernées)
+*)L’index seul ne réduit pas assez le coût global par rapport à une lecture séquentielle
+Conclusion : Un index ne garantit pas systématiquement une amélioration. L’optimiseur choisit selon le coût total estimé.
+
+
+3)	Jointure entre petite table (region) et grande table (donnee_pop)
+Résultats :
+Algorithmes utilisés : Hash Join, Partial HashAggregate, Gather Merge
+Bonne parallélisation
+Temps d’exécution : ~249 ms
+Analyse : Cette requête montre que PostgreSQL :
+*)Utilise une jointure en cascade bien ordonnée (du plus petit vers le plus grand)
+*)Effectue le filtrage sur code_stat très tôt, ce qui réduit la charge des jointures
+*)Exploite efficacement la parallélisation et l’agrégation partielle
+
+
+4)	Vérification : filtre appliqué avant la jointure
+Résultats :
+PostgreSQL utilise un Bitmap Index Scan sur idx_valeur
+La jointure (Hash Join) intervient après le filtrage
+Temps d’exécution : ~10 ms
+Analyse : Le filtrage est effectué avant la jointure, ce qui réduit drastiquement la taille de la table à joindre.
+
+5. Requête lourde avec ORDER BY – coût maximal
+Résultats :
+Jointure sur 5 grandes tables
+LIKE '%POP' désactive les index potentiels
+Temps d’exécution : ~1316 ms
+Lignes retournées : ~280 000
+Analyse : Cette requête met en évidence :
+*)L'impact négatif des LIKE '%...%' qui empêchent l’utilisation d’index
+*)Le coût d’un tri explicite (ORDER BY) sur un volume massif
+*)L’intérêt potentiel d’un index composite sur (code_stat, valeur) pour optimiser ce cas
